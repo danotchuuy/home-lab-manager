@@ -1086,6 +1086,14 @@ progress {
   color: var(--danger);
 }
 
+.hero-update {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  margin-top: 0.4rem;
+}
+
 .update-inline {
   display: flex;
   align-items: center;
