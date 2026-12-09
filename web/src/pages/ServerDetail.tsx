@@ -56,6 +56,8 @@ export function ServerDetailPage() {
   const setTab = (t: Tab) => setParams(t === "logs" ? {} : { tab: t });
   const [busy, setBusy] = useState(false);
   const [events, setEvents] = useState<DeployEvent[]>([]);
+  // Progress of an update started from the header shows under the header.
+  const [eventsOnTop, setEventsOnTop] = useState(false);
   const [config, setConfig] = useState<{ app: App; request: DeployRequest; hidden?: string[] }>();
   const [configError, setConfigError] = useState<string>();
 
@@ -125,8 +127,9 @@ export function ServerDetailPage() {
     }
   }
 
-  async function runStream(op: (onEvent: (e: DeployEvent) => void) => Promise<void>) {
+  async function runStream(op: (onEvent: (e: DeployEvent) => void) => Promise<void>, onTop = false) {
     setBusy(true);
+    setEventsOnTop(onTop);
     setEvents([]);
     try {
       await op((e) => setEvents((prev) => [...prev, e]));
@@ -228,9 +231,11 @@ export function ServerDetailPage() {
       setChecking(false);
     }
   }
-  function updateImage() {
+  function updateImage(onTop = false) {
     if (server!.state === "running" && !confirm(`Update ${server!.name}? It will restart, disconnecting any players.`)) return;
-    runStream((cb) => api.update(name, cb));
+    // A stack's server is updated with its stack.
+    const stack = server!.stack;
+    runStream((cb) => (stack ? api.stackAction(stack, "update", cb) : api.update(name, cb)), onTop);
   }
 
   return (
@@ -273,6 +278,23 @@ export function ServerDetailPage() {
               {server.gameProfile.source === "custom" && " (yours)"}
             </div>
           )}
+          {operator && (
+            <div className="hero-update">
+              <UpdateBadge
+                update={server.update}
+                auto={(auto?.servers[server.name] || auto?.default) === "auto"}
+                state={auto?.states[server.name]}
+              />
+              <button className="btn small" disabled={busy || checking} onClick={checkUpdate}>
+                {checking ? "Checking…" : "Check for updates"}
+              </button>
+              {server.update?.state === "available" && (
+                <button className="btn small primary" disabled={busy || checking} onClick={() => updateImage(true)}>
+                  Update
+                </button>
+              )}
+            </div>
+          )}
           <TagEditor server={server} canEdit={manager} onChange={(tags) => setServer({ ...server, tags })} />
         </div>
         <div className="btn-row">
@@ -299,6 +321,12 @@ export function ServerDetailPage() {
       </div>
 
       {error && <div className="alert error">{error}</div>}
+
+      {eventsOnTop && events.length > 0 && (
+        <div className="card">
+          <DeployProgress events={events} />
+        </div>
+      )}
 
       {server.stack && (
         <div className="alert info">
@@ -425,7 +453,7 @@ export function ServerDetailPage() {
       <SectionFinder sections={findable} onPick={showSection} />
       </div>
 
-      {events.length > 0 && (
+      {!eventsOnTop && events.length > 0 && (
         <div className="card">
           <DeployProgress events={events} />
         </div>
@@ -501,7 +529,7 @@ export function ServerDetailPage() {
                   <button className="btn small" disabled={busy || checking} onClick={checkUpdate}>
                     {checking ? "Checking…" : "Check now"}
                   </button>
-                  <button className="btn" disabled={busy} onClick={updateImage}>
+                  <button className="btn" disabled={busy} onClick={() => updateImage()}>
                     Update image
                   </button>
                 </div>
