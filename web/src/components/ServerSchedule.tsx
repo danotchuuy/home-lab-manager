@@ -52,7 +52,7 @@ function formatSeconds(s: number): string {
 /** Presets, with the game's own commands to warn players and save (from its profile), or the usual ones. */
 function presets(game?: { say: string; save: string }): { label: string; task: ScheduledTask }[] {
   const g = game ?? { say: "say", save: "save" };
-  const base = { id: "", enabled: true, onlyIfRunning: true };
+  const base = { id: "", enabled: true, runIf: "running" as const };
   const warn = (text: string): TaskStep => ({ kind: "command", command: `${g.say} ${text}`, continueOnError: true });
   return [
     {
@@ -86,11 +86,11 @@ function presets(game?: { say: string; save: string }): { label: string; task: S
     },
     {
       label: "Back up every night",
-      task: { ...base, name: "Nightly backup", onlyIfRunning: false, when: { kind: "daily", time: "03:00" }, steps: [{ kind: "backup" }] },
+      task: { ...base, name: "Nightly backup", runIf: "always", when: { kind: "daily", time: "03:00" }, steps: [{ kind: "backup" }] },
     },
     {
       label: "Start every evening",
-      task: { ...base, name: "Evening start", onlyIfRunning: false, when: { kind: "daily", time: "18:00" }, steps: [{ kind: "start" }] },
+      task: { ...base, name: "Evening start", runIf: "stopped", when: { kind: "daily", time: "18:00" }, steps: [{ kind: "start" }] },
     },
     {
       label: "Stop every night, warning players first",
@@ -251,7 +251,8 @@ export function ServerSchedule({ server, canRun, canManage }: { server: string; 
                     {!t.enabled && <span className="badge">off</span>}
                     <div className="muted small">
                       {describeWhen(t.when)}
-                      {t.onlyIfRunning && " · only while running"}
+                      {t.runIf === "running" && " · only if running"}
+                      {t.runIf === "stopped" && " · only if stopped"}
                     </div>
                   </div>
                   <div className="btn-row">
@@ -551,10 +552,21 @@ function TaskEditor({
         </button>
       </fieldset>
 
-      <label className="radio small">
-        <input type="checkbox" checked={t.onlyIfRunning} onChange={(e) => set("onlyIfRunning", e.target.checked)} />
-        Skip the task when the server is stopped (so a restart doesn&apos;t start a server someone stopped)
+      <label className="field">
+        <span className="field-label">Run it</span>
+        <select value={t.runIf} onChange={(e) => set("runIf", e.target.value as ScheduledTask["runIf"])}>
+          <option value="always">whether the server is running or not</option>
+          <option value="running">only if the server is running</option>
+          <option value="stopped">only if the server is stopped</option>
+        </select>
       </label>
+      <p className="muted small no-margin">
+        {t.runIf === "running"
+          ? "Skipped when the server is stopped, so a restart doesn't start a server someone stopped."
+          : t.runIf === "stopped"
+            ? "Skipped when the server is running, so a start that fetches the game's updates leaves a server in use alone."
+            : "Runs either way: a restart or update step starts a stopped server."}
+      </p>
       <label className="radio small">
         <input type="checkbox" checked={t.enabled} onChange={(e) => set("enabled", e.target.checked)} />
         Turned on

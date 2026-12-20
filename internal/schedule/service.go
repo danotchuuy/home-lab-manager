@@ -252,6 +252,7 @@ func (s *Service) Tasks(server string, withCommands bool) (ServerTasks, error) {
 	}
 	out := ServerTasks{Tasks: []Task{}, Timezone: zoneName(st)}
 	for _, t := range st.Servers[server] {
+		t.RunIf = t.runIf()
 		if !withCommands {
 			t.Steps = slices.Clone(t.Steps)
 			for i := range t.Steps {
@@ -494,8 +495,12 @@ func (s *Service) execute(ctx context.Context, server string, t Task, prog *Prog
 		run.Result, run.Error = ResultFailed, err.Error()
 		return run
 	}
-	if t.OnlyIfRunning && !info.State.Running {
+	switch cond := t.runIf(); {
+	case cond == RunIfRunning && !info.State.Running:
 		run.Result, run.Error = ResultSkipped, "the server was stopped"
+		return run
+	case cond == RunIfStopped && info.State.Running:
+		run.Result, run.Error = ResultSkipped, "the server was running"
 		return run
 	}
 	for i, step := range t.Steps {

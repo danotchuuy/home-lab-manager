@@ -43,6 +43,13 @@ const (
 	PlayersSome = "some" // carry on only if someone is
 )
 
+// When a task runs, by the server's state (Task.RunIf).
+const (
+	RunAlways    = "always"
+	RunIfRunning = "running" // skipped when the server is stopped
+	RunIfStopped = "stopped" // skipped when the server is running
+)
+
 // Limits.
 const (
 	maxTasks    = 20
@@ -91,8 +98,13 @@ type Task struct {
 	Enabled bool   `json:"enabled"`
 	When    When   `json:"when"`
 	Steps   []Step `json:"steps"`
-	// OnlyIfRunning skips the task when the server is stopped, so a nightly
-	// restart doesn't start a server someone stopped.
+	// RunIf skips the task unless the server is in that state: running, so
+	// a nightly restart doesn't start a server someone stopped, or stopped,
+	// so a start that fetches the game's updates leaves a running server
+	// alone. Empty in tasks saved before it existed: see runIf.
+	RunIf string `json:"runIf"`
+	// OnlyIfRunning is RunIf being running, which is all there was before
+	// RunIf; kept in step with it for older clients.
 	OnlyIfRunning bool `json:"onlyIfRunning"`
 	// Next is when it next runs; nil when it's turned off.
 	Next *time.Time `json:"next,omitempty"`
@@ -126,6 +138,17 @@ type StepResult struct {
 	OK      bool   `json:"ok"`
 	Skipped bool   `json:"skipped,omitempty"`
 	Message string `json:"message,omitempty"`
+}
+
+// runIf is the task's RunIf, read from OnlyIfRunning when it has none.
+func (t Task) runIf() string {
+	switch {
+	case t.RunIf != "":
+		return t.RunIf
+	case t.OnlyIfRunning:
+		return RunIfRunning
+	}
+	return RunAlways
 }
 
 func parseClock(s string) (int, int, bool) {
@@ -244,6 +267,11 @@ func (t Task) check() (Task, error) {
 		return t, err
 	}
 	t.When = w
+	t.RunIf = t.runIf()
+	if !slices.Contains([]string{RunAlways, RunIfRunning, RunIfStopped}, t.RunIf) {
+		return t, fmt.Errorf("unknown condition %q: a task runs always, or only if the server is running or stopped", t.RunIf)
+	}
+	t.OnlyIfRunning = t.RunIf == RunIfRunning
 	if len(t.Steps) == 0 {
 		return t, errors.New("add at least one step")
 	}
