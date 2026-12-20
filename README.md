@@ -1062,8 +1062,15 @@ and a list of steps, run in order:
 | **Only carry on if…** | …nobody's playing, or someone is, from the server's [player count](#is-the-game-up-players-and-status). If not (or the count isn't known), the rest of the task is skipped. |
 
 A step that fails stops the task, unless it's marked **carry on if it fails** (handy for warnings, which shouldn't stop
-a restart if the console is down). **Skip the task when the server is stopped** (on by default) keeps a nightly restart
-from starting a server someone stopped.
+a restart if the console is down).
+
+**Run it** says which state the server has to be in when the task comes due; otherwise that run is **skipped**:
+
+- **only if the server is running** (the default) keeps a nightly restart from starting a server someone stopped, or
+  one that's asleep;
+- **only if the server is stopped** is for a task that starts the server, say so that the game downloads its updates:
+  a server that's already running is left alone, and none of the task's other steps run either;
+- **whether the server is running or not**, e.g. for a backup.
 
 **When:**
 - **At a time of day**, on chosen weekdays.
@@ -2789,7 +2796,7 @@ when the `HLM_*` one isn't set.
 | `GET /api/servers/{id}/logs?tail=500`          | Server-sent events, one log line per event.                                       |
 | `GET/PUT /api/servers/{id}/console`            | How the server takes [console commands](#sending-commands-to-a-server): `{mode, host?, port?, password?, passwordVar?, exec?, quickCommands?}` (`mode` is `stdin`, `rcon`, `exec` or empty), plus whether it's ready, what was detected, and quick commands. The password is never returned; `PUT` with it empty keeps it, and with `clearPassword` removes it. `PUT` takes a manager. |
 | `POST /api/servers/{id}/console/test`          | Checks console settings as given, without saving them (a manager).               |
-| `GET/POST /api/servers/{id}/tasks`, `PUT/DELETE /api/servers/{id}/tasks/{task}` | [Scheduled tasks](#scheduled-tasks): `{name, enabled, onlyIfRunning, when: {kind, time?, weekdays?, every?, cron?}, steps: [{kind, command?, seconds?, continueOnError?}]}`. `GET` (viewers; commands only for operators) also gives the running task and the time zone; changes take a manager. |
+| `GET/POST /api/servers/{id}/tasks`, `PUT/DELETE /api/servers/{id}/tasks/{task}` | [Scheduled tasks](#scheduled-tasks): `{name, enabled, runIf: always|running|stopped, when: {kind, time?, weekdays?, every?, cron?}, steps: [{kind, command?, seconds?, continueOnError?}]}`. `GET` (viewers; commands only for operators) also gives the running task and the time zone; changes take a manager. |
 | `POST /api/servers/{id}/tasks/{task}/run`      | Runs a task now (an operator); 409 if the server is busy.                          |
 | `GET /api/schedule/upcoming`                   | The next task runs on the servers you can see, soonest first.                      |
 | `GET/PUT /api/system/timezone`                 | hlm's time zone: `{timezone}` (empty for the system's); `PUT` takes an admin.      |

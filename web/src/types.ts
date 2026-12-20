@@ -2243,8 +2243,8 @@ export interface ScheduledTask {
   enabled: boolean;
   when: TaskWhen;
   steps: TaskStep[];
-  /** Skip the task when the server is stopped. */
-  onlyIfRunning: boolean;
+  /** Runs always, or only if the server is running, or only if it's stopped; otherwise the run is skipped. */
+  runIf: "always" | "running" | "stopped";
   next?: string;
   runs?: TaskRun[];
 }

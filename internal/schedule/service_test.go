@@ -280,6 +280,70 @@ func TestRunSteps(t *testing.T) {
 	}
 }
 
+func TestRunIf(t *testing.T) {
+	s, w, _ := newTest(t)
+	start := Task{Name: "Evening start", Enabled: true, RunIf: RunIfStopped,
+		When: When{Kind: WhenDaily, Time: "18:00"}, Steps: []Step{{Kind: StepStart}, {Kind: StepCommand, Command: "hello"}}}
+	last := func(server string, i int) Run {
+		t.Helper()
+		s.wg.Wait()
+		st, err := s.Tasks(server, true)
+		if err != nil || len(st.Tasks[i].Runs) == 0 {
+			t.Fatalf("no run of %s's task %d (%v)", server, i, err)
+		}
+		return st.Tasks[i].Runs[0]
+	}
+
+	// A running server is left alone: none of the steps run.
+	up, err := s.Save("valheim", start)
+	if err != nil || up.RunIf != RunIfStopped || up.OnlyIfRunning {
+		t.Fatalf("saved %+v, %v", up, err)
+	}
+	s.RunNow("valheim", up.ID)
+	if r := last("valheim", 0); r.Result != ResultSkipped || r.Error != "the server was running" || len(w.did) != 0 {
+		t.Errorf("running server: %+v, did %q", r, w.did)
+	}
+	// A stopped one is started.
+	down, _ := s.Save("mc", start)
+	s.RunNow("mc", down.ID)
+	if r := last("mc", 0); r.Result != ResultOK || !slices.Equal(w.did, []string{"start mc", "command mc schedule hello"}) {
+		t.Errorf("stopped server: %+v, did %q", r, w.did)
+	}
+
+	// Always runs either way; it's what a task with neither field gets.
+	always, _ := s.Save("valheim", Task{Name: "Backup", Enabled: true, When: When{Kind: WhenDaily, Time: "03:00"}, Steps: []Step{{Kind: StepBackup}}})
+	if always.RunIf != RunAlways {
+		t.Errorf("default RunIf = %q", always.RunIf)
+	}
+	// Older clients' onlyIfRunning still means running, and reads back.
+	old, _ := s.Save("valheim", Task{Name: "Old", Enabled: true, OnlyIfRunning: true, When: When{Kind: WhenDaily, Time: "03:00"}, Steps: []Step{{Kind: StepRestart}}})
+	if old.RunIf != RunIfRunning || !old.OnlyIfRunning {
+		t.Errorf("old client's task = %+v", old)
+	}
+	if _, err := s.Save("valheim", Task{Name: "x", Enabled: true, RunIf: "asleep", When: When{Kind: WhenDaily, Time: "03:00"}, Steps: []Step{{Kind: StepRestart}}}); err == nil {
+		t.Error("saved an unknown condition")
+	}
+
+	// Tasks stored before RunIf existed keep their meaning.
+	if err := s.update(func(st *stored) error {
+		st.Servers["mc"] = append(st.Servers["mc"], Task{ID: "legacy", Name: "Legacy", OnlyIfRunning: true, Steps: []Step{{Kind: StepRestart}}})
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	st, _ := s.Tasks("mc", true)
+	if st.Tasks[1].RunIf != RunIfRunning {
+		t.Errorf("legacy task shown as %q", st.Tasks[1].RunIf)
+	}
+	w.mu.Lock()
+	w.running["mc"], w.did = false, nil
+	w.mu.Unlock()
+	s.RunNow("mc", "legacy")
+	if r := last("mc", 1); r.Result != ResultSkipped || len(w.did) != 0 {
+		t.Errorf("legacy task on a stopped server: %+v, did %q", r, w.did)
+	}
+}
+
 func TestStepKinds(t *testing.T) {
 	s, w, _ := newTest(t)
 	task, _ := s.Save("valheim", Task{Name: "all", Enabled: true, When: When{Kind: WhenDaily, Time: "04:00"},
