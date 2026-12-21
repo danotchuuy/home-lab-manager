@@ -110,6 +110,28 @@ func TestTunnelsOnOtherHosts(t *testing.T) {
 			t.Errorf("%s: via %s, %s (%s)", rs.Hostname, rs.Via, rs.State, rs.Error)
 		}
 	}
+	// On one of nas's LAN networks, its connector joins it (and the bridge,
+	// for published ports); setting it up again without one goes back.
+	st, _, err = s.Setup(ctx, SetupInput{Host: "nas", LANNetwork: "lan", LANAddress: "192.168.1.251"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if req := nas.created; req.HostConfig.NetworkMode != "lan" || req.NetworkingConfig.EndpointsConfig["lan"].IPAMConfig.IPv4Address != "192.168.1.251" ||
+		strings.Join(nas.joined, ",") != "bridge" {
+		t.Errorf("nas's connector in LAN mode: %+v, joined %v", req, nas.joined)
+	}
+	if h := st.Hosts[0]; h.ID != nasID || h.LANNetwork != "lan" || h.LANSubnet != "192.168.1.0/24" || h.LANAddress != "192.168.1.251" || st.Tunnel.LANNetwork != "" {
+		t.Errorf("status in LAN mode: %+v, local %+v", h, st.Tunnel)
+	}
+	if in := ingressOf(nasID); in["web.example.com"] != "http://172.17.0.1:8090" {
+		t.Errorf("nas ingress in LAN mode: %v", in)
+	}
+	if st, _, err = s.Setup(ctx, SetupInput{Host: "nas"}, nil); err != nil || st.Hosts[0].LANNetwork != "" || nas.created.HostConfig.NetworkMode != "host" {
+		t.Fatalf("back on the host's network: %v, %+v", err, st.Hosts)
+	}
+	if in := ingressOf(nasID); in["web.example.com"] != "http://localhost:8090" {
+		t.Errorf("nas ingress back on the host's network: %v", in)
+	}
 	if _, err := s.ControlOn(ctx, "nas", "restart"); err != nil || nas.actions[len(nas.actions)-1] != "restart" {
 		t.Errorf("restart on nas: %v %v", err, nas.actions)
 	}

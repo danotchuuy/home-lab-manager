@@ -497,7 +497,24 @@ function HostTunnels({ status, onChange }: { status: TunnelStatus; onChange: (st
   const [busy, setBusy] = useState<string>();
   const [error, setError] = useState<string>();
   const [note, setNote] = useState<string>();
+  // The setup form open for a host's tunnel, with that host's networks.
+  const [form, setForm] = useState<{
+    host: string;
+    lanNetwork: string;
+    lanAddress: string;
+    networks?: TunnelStatus["lanNetworks"];
+    error?: string;
+  }>();
   if (hosts.length === 0) return null;
+
+  const openForm = (host: string) => {
+    const t = status.hosts?.find((x) => x.host === host);
+    setForm({ host, lanNetwork: t?.lanNetwork ?? "", lanAddress: t?.lanAddress ?? "" });
+    api.hostLANNetworks(host).then(
+      (networks) => setForm((f) => (f && f.host === host ? { ...f, networks } : f)),
+      (e) => setForm((f) => (f && f.host === host ? { ...f, networks: [], error: (e as Error).message } : f)),
+    );
+  };
 
   async function run(label: string, fn: () => Promise<void>) {
     setBusy(label);
@@ -513,18 +530,27 @@ function HostTunnels({ status, onChange }: { status: TunnelStatus; onChange: (st
     }
   }
 
-  const setup = (host: string) =>
+  /** Sets the host's tunnel up with lan, or as it's set up now (set up again). */
+  const setup = (host: string, lan?: { lanNetwork: string; lanAddress: string }) =>
     run(`setup:${host}`, async () => {
+      const t = status.hosts?.find((x) => x.host === host);
+      const input = lan ?? { lanNetwork: t?.lanNetwork ?? "", lanAddress: t?.lanAddress ?? "" };
       let done: TunnelStatus | undefined;
       let failure: string | undefined;
-      await api.setupTunnel({ host, name: "", lanNetwork: "", lanAddress: "" }, (e) => {
+      await api.setupTunnel({ host, name: "", ...input }, (e) => {
         if (e.stage === "done") done = e.status;
         else if (e.stage === "error") failure = e.message;
       });
       if (failure) throw new Error(failure);
       if (!done) throw new Error("The setup stopped without finishing; set it up again.");
       onChange(done);
-      setNote(`${host} has its own tunnel now; its servers' hostnames go through it.`);
+      setForm(undefined);
+      const up = done.hosts?.find((x) => x.host === host);
+      setNote(
+        `${host} has its own tunnel; its servers' hostnames go through it.${
+          up?.lanNetwork ? ` It reaches servers' own addresses on ${up.lanNetwork} (${up.lanSubnet}).` : ""
+        }`,
+      );
     });
 
   const remove = (host: string) => {
@@ -546,9 +572,10 @@ function HostTunnels({ status, onChange }: { status: TunnelStatus; onChange: (st
       <p className="muted small">
         Servers on other hosts are reached from this host&apos;s cloudflared over the LAN. A host that isn&apos;t on the same
         network (or that you&apos;d rather not reach that way) can have a tunnel of its own: hlm creates{" "}
-        <code>hlm-&lt;host&gt;</code> in Cloudflare and runs cloudflared there (host networking), and that host&apos;s
-        servers&apos; hostnames go through it. Hostnames for other web addresses and for hlm itself stay on this host&apos;s
-        tunnel.
+        <code>hlm-&lt;host&gt;</code> in Cloudflare and runs cloudflared there, and that host&apos;s servers&apos; hostnames go
+        through it. On the host&apos;s network it reaches the ports the host publishes; for servers with their own LAN
+        address, put it on that LAN network. Hostnames for other web addresses and for hlm itself stay on this
+        host&apos;s tunnel.
       </p>
       {error && <div className="alert error">{error}</div>}
       {note && <div className="alert success">{note}</div>}
@@ -564,13 +591,30 @@ function HostTunnels({ status, onChange }: { status: TunnelStatus; onChange: (st
                   {t.health ? `, ${t.health}` : ""};{" "}
                   {t.connector.running
                     ? "its hlm-cloudflared container is running"
-                    : t.connector.error || `its hlm-cloudflared container is ${t.connector.state}`}{" "}
+                    : t.connector.error || `its hlm-cloudflared container is ${t.connector.state}`}
+                  {t.lanNetwork && (
+                    <>
+                      ; reaches servers&apos; own addresses on <code>{t.lanNetwork}</code> ({t.lanSubnet})
+                      {t.connector.lanAddress ? (
+                        <>
+                          {" "}
+                          from <code>{t.connector.lanAddress}</code>
+                        </>
+                      ) : (
+                        ", with no address there yet"
+                      )}
+                    </>
+                  )}{" "}
                   <button className="link-button" onClick={() => run(`restart:${h.id}`, async () => onChange(await api.controlTunnel("restart", h.id)))} disabled={!!busy}>
                     {busy === `restart:${h.id}` ? "restarting…" : "restart"}
                   </button>{" "}
                   ·{" "}
                   <button className="link-button" onClick={() => setup(h.id)} disabled={!!busy}>
                     {busy === `setup:${h.id}` ? "setting up…" : "set up again"}
+                  </button>{" "}
+                  ·{" "}
+                  <button className="link-button" onClick={() => openForm(h.id)} disabled={!!busy}>
+                    change
                   </button>{" "}
                   ·{" "}
                   <button className="link-button danger" onClick={() => remove(h.id)} disabled={!!busy}>
@@ -580,10 +624,73 @@ function HostTunnels({ status, onChange }: { status: TunnelStatus; onChange: (st
               ) : (
                 <>
                   uses this host&apos;s tunnel.{" "}
-                  <button className="btn small" onClick={() => setup(h.id)} disabled={!!busy}>
-                    {busy === `setup:${h.id}` ? "Setting up…" : `Give ${h.id} its own tunnel`}
-                  </button>
+                  {form?.host !== h.id && (
+                    <button className="btn small" onClick={() => openForm(h.id)} disabled={!!busy}>
+                      Give {h.id} its own tunnel…
+                    </button>
+                  )}
                 </>
+              )}
+              {form?.host === h.id && (
+                <div className="wg-host-form">
+                  <div className="field-grid">
+                    <label className="field">
+                      <span className="field-label">Reach servers with their own LAN address</span>
+                      <select
+                        value={form.lanNetwork}
+                        onChange={(e) => setForm({ ...form, lanNetwork: e.target.value })}
+                        disabled={!form.networks}
+                      >
+                        <option value="">No: only {h.id}&apos;s ports (host networking)</option>
+                        {form.networks?.map((n) => (
+                          <option key={n.name} value={n.name}>
+                            Through {n.name} ({n.driver} {n.subnet}
+                            {n.parent ? ` on ${n.parent}` : ""})
+                          </option>
+                        ))}
+                        {/* The network it's on now, if the list couldn't be read or it's gone. */}
+                        {form.networks && form.lanNetwork && !form.networks.some((n) => n.name === form.lanNetwork) && (
+                          <option value={form.lanNetwork}>Through {form.lanNetwork}</option>
+                        )}
+                      </select>
+                      <span className="field-help">
+                        {!form.networks
+                          ? `Loading ${h.id}'s networks…`
+                          : form.error
+                            ? `Couldn't list ${h.id}'s networks: ${form.error}`
+                            : form.networks.length
+                              ? `For servers on one of ${h.id}'s macvlan/ipvlan networks with their own address, which the host itself can't reach: cloudflared joins that network (and Docker's bridge, for published ports).`
+                              : `${h.id} has no macvlan or ipvlan networks. Servers with published ports don't need one.`}
+                      </span>
+                    </label>
+                    {form.lanNetwork && (
+                      <label className="field">
+                        <span className="field-label">cloudflared&apos;s LAN address (optional)</span>
+                        <input
+                          value={form.lanAddress}
+                          onChange={(e) => setForm({ ...form, lanAddress: e.target.value })}
+                          placeholder="Docker chooses one"
+                          spellCheck={false}
+                        />
+                        <span className="field-help">A free address on that network, outside your router&apos;s DHCP range.</span>
+                      </label>
+                    )}
+                  </div>
+                  <div className="btn-row">
+                    <button
+                      className="btn small primary"
+                      onClick={() =>
+                        setup(h.id, { lanNetwork: form.lanNetwork, lanAddress: form.lanNetwork ? form.lanAddress.trim() : "" })
+                      }
+                      disabled={!!busy || !form.networks}
+                    >
+                      {busy === `setup:${h.id}` ? "Setting up…" : t ? "Save & set up again" : `Set up ${h.id}'s tunnel`}
+                    </button>
+                    <button className="btn small ghost" onClick={() => setForm(undefined)} disabled={!!busy}>
+                      Cancel
+                    </button>
+                  </div>
+                </div>
               )}
             </li>
           );
