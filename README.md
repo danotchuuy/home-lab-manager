@@ -1760,10 +1760,13 @@ is removed. With a remote `DOCKER_HOST`, cloudflared runs on that host, where th
 **Other Docker hosts.** With [more Docker hosts](#more-docker-hosts), servers on other hosts are reached from this host's
 cloudflared over the LAN, at their host's LAN address. A host that isn't on the same network (behind NAT with
 [hlm's agent](#more-docker-hosts), say), or that you'd rather reach directly, can have a **tunnel of its own**: under
-**Tunnels on other Docker hosts**, **Give _host_ its own tunnel**. hlm creates `hlm-<host>` in your Cloudflare account and
-runs `hlm-cloudflared` on that host (host networking). A tunnel's connectors share its traffic, so each host needs its
-own tunnel rather than another connector of the same one. That host's servers' hostnames then go through its tunnel,
-reached on its `localhost` (each hostname shows "through _host_'s tunnel"), and their DNS records point at it;
+**Tunnels on other Docker hosts**, **Give _host_ its own tunnel…**. hlm creates `hlm-<host>` in your Cloudflare account
+and runs `hlm-cloudflared` on that host. As for this host's tunnel, it runs on the host's network unless you choose one
+of that host's macvlan or ipvlan networks under **Reach servers with their own LAN address** (optionally with a fixed
+address there), which that host's servers with their own LAN address need; **change** sets that later. A tunnel's
+connectors share its traffic, so each host needs its own tunnel rather than another connector of the same one. That
+host's servers' hostnames then go through its tunnel, reached on its `localhost` or, on a LAN network, at their own
+address (each hostname shows "through _host_'s tunnel"), and their DNS records point at it;
 hostnames for other web addresses and for hlm itself stay on this host's tunnel. **Remove** takes the host's tunnel
 down and moves its hostnames back to this host's tunnel. Its container is listed with the
 [connections](#connections) and can be updated there.
